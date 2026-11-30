@@ -75,6 +75,15 @@ const PUBLICATION_TYPE: Readonly<Record<string, string>> = {
 
 /** The licences DOCiD offers for a file, by their Zenodo IDs. DOCiD's code for each is the same ID in capitals (`CC-BY-4.0`). */
 const DOCID_LICENSES: ReadonlySet<string> = new Set(['cc0-1.0', 'cc-by-4.0', 'cc-by-sa-4.0', 'cc-by-nd-4.0', 'cc-by-nc-4.0', 'cc-by-nc-sa-4.0', 'cc-by-nc-nd-4.0']);
+/** The rights statement of a work in copyright, all rights reserved, which DOCiD offers as `ALL-RIGHTS-RESERVED`. */
+const IN_COPYRIGHT = 'rightsstatements.org/vocab/InC/1.0/';
+
+/** DOCiD's code for the record's licence: one it offers by its Zenodo ID, or all rights reserved by its rights statement. */
+function docidLicense(record: Pick<PublicationProviderMetadata, 'license' | 'customLicense'>): string | undefined {
+  const license = record.license?.toLowerCase();
+  if (license) return DOCID_LICENSES.has(license) ? license.toUpperCase() : undefined;
+  return record.customLicense?.url.replace(/^https?:\/\//, '') === IN_COPYRIGHT ? 'ALL-RIGHTS-RESERVED' : undefined;
+}
 
 const FUNDER_TYPE: Readonly<Record<FunderType, string>> = { grantor: 'Grantor', investor: 'Investor', corporation: 'Corporation' };
 
@@ -162,10 +171,10 @@ export function buildDocidDeposit(record: PublicationProviderMetadata, options: 
       ['filesPublications[0][publication_date]', record.publicationDate]
     );
     // DOCiD refuses a licence it doesn't offer, and takes a file without one.
-    const license = record.license?.toLowerCase();
-    if (license && DOCID_LICENSES.has(license)) {
+    const license = docidLicense(record);
+    if (license) {
       // DOCiD asks for its rights declaration with every licence; the author made it in the publishing agreement they signed.
-      fields.push(['filesPublications[0][license_id]', license.toUpperCase()], ['rightsDeclaration', 'true']);
+      fields.push(['filesPublications[0][license_id]', license], ['rightsDeclaration', 'true']);
     }
     files.push(['filesPublications_0_file', options.file]);
   }
