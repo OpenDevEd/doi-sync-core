@@ -111,6 +111,11 @@ describe('buildDocidDeposit', () => {
     // A licence DOCiD doesn't offer goes unsent, and so does the rights declaration that comes with one.
     const unlicensed = Object.fromEntries(buildDocidDeposit({ ...record, license: 'mit' }, { docid: 'x', lists: LISTS, file: pdf }).fields);
     expect([unlicensed['filesPublications[0][license_id]'], unlicensed['rightsDeclaration']]).toEqual([undefined, undefined]);
+    // All rights reserved is the author's own licence by its rights statement, which DOCiD offers by its own code.
+    const reserved = (url: string) => Object.fromEntries(buildDocidDeposit({ ...record, license: undefined, customLicense: { title: 'All rights reserved', url } }, { docid: 'x', lists: LISTS, file: pdf }).fields);
+    expect(reserved('https://rightsstatements.org/vocab/InC/1.0/')['filesPublications[0][license_id]']).toBe('ALL-RIGHTS-RESERVED');
+    expect(reserved('http://rightsstatements.org/vocab/InC/1.0/')['rightsDeclaration']).toBe('true');
+    expect(reserved('https://example.org/our-licence')['filesPublications[0][license_id]']).toBeUndefined();
   });
 
   it('sends the title as the description DOCiD requires when there is no abstract', () => {
