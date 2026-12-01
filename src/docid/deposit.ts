@@ -155,29 +155,58 @@ export function buildDocidDeposit(record: PublicationProviderMetadata, options: 
 
   const files: Array<readonly [string, DocidFile]> = [];
   if (options.file) {
-    const name = PUBLICATION_TYPE[record.itemType] ?? 'Monograph';
-    const type = named(options.lists.publicationTypes, name);
-    if (!type) throw new Error(`DOCiD has no publication type named ${name}.`);
+    const file = describedFile(record, options.lists);
     fields.push(
-      ['filesPublications[0][title]', title],
-      ['filesPublications[0][description]', 'Full text'],
-      ['filesPublications[0][publication_type]', String(type.id)],
+      ['filesPublications[0][title]', file.title],
+      ['filesPublications[0][description]', file.description],
+      ['filesPublications[0][publication_type]', file.publicationType],
       ['filesPublications[0][file_type]', options.file.contentType],
       // DOCiD refuses a file without an identifier. Its own form names the record's Handle (type 1); a DOI here would
       // make DOCiD mint the file a second Handle.
       ['filesPublications[0][identifier]', '1'],
       ['filesPublications[0][generated_identifier]', options.docid],
-      // The work's own date, which DOCiD keeps apart from the day it assigned the DOCiD.
-      ['filesPublications[0][publication_date]', record.publicationDate]
+      ['filesPublications[0][publication_date]', file.publicationDate]
     );
-    // DOCiD refuses a licence it doesn't offer, and takes a file without one.
-    const license = docidLicense(record);
-    if (license) {
-      // DOCiD asks for its rights declaration with every licence; the author made it in the publishing agreement they signed.
-      fields.push(['filesPublications[0][license_id]', license], ['rightsDeclaration', 'true']);
-    }
+    if (file.license) fields.push(['filesPublications[0][license_id]', file.license], ['rightsDeclaration', 'true']);
     files.push(['filesPublications_0_file', options.file]);
   }
   if (options.poster) files.push(['publicationPoster', options.poster]);
   return { fields, files };
+}
+
+/**
+ * The file added to a record DOCiD already holds (`POST /api/v1/publications/<id>/files`, Africa-PID-Alliance/DOCiD
+ * `backend/app/routes/publication_edit.py`), described as the deposit describes its file. DOCiD mints it a Handle of
+ * its own, and takes no file over `DOCID_MAX_FILE_BYTES`.
+ */
+export function buildDocidFile(record: PublicationProviderMetadata, options: { readonly lists: DocidLists; readonly file: DocidFile }): DocidDeposit {
+  const file = describedFile(record, options.lists);
+  const fields: Array<readonly [string, string]> = [
+    ['title', file.title],
+    ['description', file.description],
+    ['publication_type_id', file.publicationType],
+    ['publication_date', file.publicationDate]
+  ];
+  if (file.license) fields.push(['license_id', file.license], ['rights_declaration', 'true']);
+  return { fields, files: [['file', options.file]] };
+}
+
+/** The largest file DOCiD takes added to a record (`MAX_UPLOAD_BYTES`): it refuses anything over. */
+export const DOCID_MAX_FILE_BYTES = 25 * 1024 * 1024;
+
+/** A record's file as DOCiD describes it, by the record's kind, whether it comes with the deposit or after. */
+function describedFile(record: PublicationProviderMetadata, lists: DocidLists) {
+  const name = PUBLICATION_TYPE[record.itemType] ?? 'Monograph';
+  const type = named(lists.publicationTypes, name);
+  if (!type) throw new Error(`DOCiD has no publication type named ${name}.`);
+  return {
+    title: record.title.trim(),
+    description: 'Full text',
+    publicationType: String(type.id),
+    // The work's own date, which DOCiD keeps apart from the day it assigned the DOCiD.
+    publicationDate: record.publicationDate,
+    // DOCiD refuses a licence it doesn't offer, and takes a file without one. It asks for its rights declaration with
+    // every licence; the author made it in the publishing agreement they signed.
+    license: docidLicense(record)
+  };
 }
