@@ -7,10 +7,12 @@ import * as publicApi from '../index.js';
 const expectedRuntimeExports = [
 	'CrossrefApiClient',
 	'DOCID_AUTHOR_ROLE',
+	'DOCID_MAX_FILE_BYTES',
 	'DocidApiClient',
 	'IDENTIFIER_SERVICES',
 	'IDENTIFIER_SERVICE_IDS',
 	'buildDocidDeposit',
+	'buildDocidFile',
 	'docidResourceType',
 	'CROSSREF_PAYLOAD_FORMAT',
 	'DirectProviderOperationRunner',

@@ -27,6 +27,13 @@ export interface DocidSession {
   readonly userId: number;
 }
 
+/** A file a DOCiD record holds: its id there, the name it was sent under, and its Handle. */
+export interface DocidHeldFile {
+  readonly fileId: number;
+  readonly filename: string;
+  readonly handle: string;
+}
+
 /**
  * DOCiD's API (Africa PID Alliance). Sign-in tokens last 24 hours. A mint creates a permanent Handle at once, so each
  * carries an idempotency key: DOCiD answers a repeated key with the Handle it already minted.
@@ -96,6 +103,36 @@ export class DocidApiClient {
     if (input.description) fields.push(['documentDescription', input.description]);
     if (input.doi) fields.push(['doi', input.doi]);
     await this.json(`/publications/update-publication/${input.publicationId}`, { method: 'PUT', headers: { Authorization: `Bearer ${input.token}` }, body: formOf({ fields, files: [] }) });
+  }
+
+  /**
+   * Adds a file to a record the account deposited (`buildDocidFile`), which DOCiD gives a Handle of its own. A file of
+   * the same name the record already holds, sent by a try whose answer never arrived or by the deposit itself, is
+   * answered with `added: false` and never sent again, since each one sent mints another Handle.
+   */
+  async addFile(input: { readonly token: string; readonly publicationId: number; readonly file: DocidDeposit }): Promise<DocidHeldFile & { readonly added: boolean }> {
+    const filename = input.file.files[0]?.[1].filename;
+    if (!filename) throw new Error('A file added to a DOCiD record needs its file.');
+    const held = (await this.files({ token: input.token, publicationId: input.publicationId })).find((file) => file.filename === filename);
+    if (held) return { ...held, added: false };
+    const body = asRecord(await this.json(`/publications/${input.publicationId}/files`, { method: 'POST', headers: { Authorization: `Bearer ${input.token}` }, body: formOf(input.file) }, { once: true }));
+    const fileId = body?.['id'];
+    if (typeof fileId !== 'number') throw new Error('DOCiD answered an added file without its id.');
+    return { fileId, filename, handle: required(body?.['handle'], 'handle'), added: true };
+  }
+
+  /** The files a record the account deposited holds, each by the name it was sent under and its Handle. */
+  async files(input: { readonly token: string; readonly publicationId: number }): Promise<DocidHeldFile[]> {
+    const body = asRecord(await this.json(`/publications/get-publication-for-edit/${input.publicationId}`, { method: 'GET', headers: { Authorization: `Bearer ${input.token}` } }));
+    const rows = body?.['publications_files'];
+    if (!Array.isArray(rows)) throw new Error('DOCiD answered a record without its list of files.');
+    return rows.map(asRecord).flatMap((row) => {
+      const fileId = row?.['id'];
+      // DOCiD keeps each upload as `<12 hex>_<name sent>`, so two of the same name never overwrite one another.
+      const filename = asString(row?.['file_name'])?.replace(/^[0-9a-f]{12}_/, '');
+      const handle = asString(row?.['handle_identifier']) ?? asString(row?.['generated_identifier']);
+      return typeof fileId === 'number' && filename && handle ? [{ fileId, filename, handle }] : [];
+    });
   }
 
   /** Retires the record: its DOCiD keeps resolving, to a tombstone. */

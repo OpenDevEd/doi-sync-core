@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DocidApiClient, type DocidFetchLike, type DocidResponseLike } from '../docid/client.js';
-import { buildDocidDeposit, docidResourceType, type DocidLists } from '../docid/deposit.js';
+import { buildDocidDeposit, buildDocidFile, docidResourceType, type DocidLists } from '../docid/deposit.js';
 import type { PublicationProviderMetadata } from '../publication/record.js';
 import { ProviderHttpError } from '../resilience/errors.js';
 import type { ProviderOperationRunner } from '../resilience/provider-runner.js';
@@ -192,6 +192,39 @@ describe('DocidApiClient', () => {
     await expect(client.findDeposit({ token: 't', userId: 203, docid: '20.500.14351/9f2c1e' })).resolves.toBe(4321);
     await expect(client.findDeposit({ token: 't', userId: 203, docid: '20.500.14351/9f2c1e' })).resolves.toBeNull();
     expect(calls[0]!.url).toBe('https://docid.africapidalliance.org/api/v1/publications/my-docids/203');
+  });
+
+  it('adds a file to a deposited record once, with the fields DOCiD reads, and never again once the record holds it', async () => {
+    // As DOCiD's add_file answers it, and get-publication-for-edit lists it (Africa-PID-Alliance/DOCiD publication_edit.py, publications.py).
+    const held = { publications_files: [{ id: 77, file_name: '3fa85f6457b2_R100733.pdf', handle_identifier: '20.500.14351/c0ffee', generated_identifier: '20.500.14351/c0ffee' }] };
+    const { calls, fetch } = recording(reply({ publications_files: [] }), reply({ message: 'File added', id: 77, handle: '20.500.14351/c0ffee' }, 201), reply(held));
+    const ran: string[] = [];
+    const runner: ProviderOperationRunner = {
+      run: (_provider, operation) => { ran.push('run'); return operation(); },
+      runOnce: (_provider, operation) => { ran.push('once'); return operation(); },
+      close: () => Promise.resolve()
+    };
+    const client = new DocidApiClient({ fetch, operationRunner: runner });
+    const file = buildDocidFile(record, { lists: LISTS, file: { filename: 'R100733.pdf', contentType: 'application/pdf', bytes: new Uint8Array([37, 80]) } });
+    await expect(client.addFile({ token: 't', publicationId: 4321, file })).resolves.toEqual({ fileId: 77, filename: 'R100733.pdf', handle: '20.500.14351/c0ffee', added: true });
+    // A try whose answer was lost finds the file and sends nothing.
+    await expect(client.addFile({ token: 't', publicationId: 4321, file })).resolves.toEqual({ fileId: 77, filename: 'R100733.pdf', handle: '20.500.14351/c0ffee', added: false });
+    expect(calls.map((call) => `${call.init.method} ${call.url.replace('https://docid.africapidalliance.org/api/v1', '')}`)).toEqual([
+      'GET /publications/get-publication-for-edit/4321',
+      'POST /publications/4321/files',
+      'GET /publications/get-publication-for-edit/4321'
+    ]);
+    expect(ran).toEqual(['run', 'once', 'run']);
+    const form = calls[1]!.init.body as FormData;
+    expect(Object.fromEntries([...form.entries()].filter(([, value]) => typeof value === 'string'))).toEqual({
+      title: record.title,
+      description: 'Full text',
+      publication_type_id: '18',
+      publication_date: '2026-11-01',
+      license_id: 'CC-BY-4.0',
+      rights_declaration: 'true'
+    });
+    expect((form.get('file') as File).name).toBe('R100733.pdf');
   });
 
   it('raises what DOCiD said, retryable only when it is busy or down', async () => {
