@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DocidApiClient, type DocidFetchLike, type DocidResponseLike } from '../docid/client.js';
-import { buildDocidDeposit, buildDocidFile, docidResourceType, type DocidLists } from '../docid/deposit.js';
+import { DOCID_MAX_FILE_BYTES, buildDocidDeposit, buildDocidFile, docidResourceType, type DocidLists } from '../docid/deposit.js';
 import type { PublicationProviderMetadata } from '../publication/record.js';
 import { ProviderHttpError } from '../resilience/errors.js';
 import type { ProviderOperationRunner } from '../resilience/provider-runner.js';
@@ -206,9 +206,9 @@ describe('DocidApiClient', () => {
     };
     const client = new DocidApiClient({ fetch, operationRunner: runner });
     const file = buildDocidFile(record, { lists: LISTS, file: { filename: 'R100733.pdf', contentType: 'application/pdf', bytes: new Uint8Array([37, 80]) } });
-    await expect(client.addFile({ token: 't', publicationId: 4321, file })).resolves.toEqual({ fileId: 77, filename: 'R100733.pdf', handle: '20.500.14351/c0ffee', added: true });
+    await expect(client.addFile({ token: 't', publicationId: 4321, file })).resolves.toEqual({ outcome: 'added', fileId: 77, filename: 'R100733.pdf', handle: '20.500.14351/c0ffee' });
     // A try whose answer was lost finds the file and sends nothing.
-    await expect(client.addFile({ token: 't', publicationId: 4321, file })).resolves.toEqual({ fileId: 77, filename: 'R100733.pdf', handle: '20.500.14351/c0ffee', added: false });
+    await expect(client.addFile({ token: 't', publicationId: 4321, file })).resolves.toEqual({ outcome: 'held', fileId: 77, filename: 'R100733.pdf', handle: '20.500.14351/c0ffee' });
     expect(calls.map((call) => `${call.init.method} ${call.url.replace('https://docid.africapidalliance.org/api/v1', '')}`)).toEqual([
       'GET /publications/get-publication-for-edit/4321',
       'POST /publications/4321/files',
@@ -225,6 +225,18 @@ describe('DocidApiClient', () => {
       rights_declaration: 'true'
     });
     expect((form.get('file') as File).name).toBe('R100733.pdf');
+  });
+
+  it('knows a file by the name DOCiD stored it under, and leaves out one too large that the record lacks', async () => {
+    const big = (filename: string) => buildDocidFile(record, { lists: LISTS, file: { filename, contentType: 'application/pdf', bytes: new Uint8Array(DOCID_MAX_FILE_BYTES + 1) } });
+    // DOCiD stores "Final report (v2).pdf" as `<12 hex>_Final_report_v2.pdf` (werkzeug's secure_filename).
+    const held = { publications_files: [{ id: 78, file_name: '0123456789ab_Final_report_v2.pdf', handle_identifier: '20.500.14351/beef01' }] };
+    const { calls, fetch } = recording(reply(held), reply({ publications_files: [] }));
+    const client = new DocidApiClient({ fetch });
+    // Too large, but already there (sent with the deposit, which takes up to 100 MB): found, not refused.
+    await expect(client.addFile({ token: 't', publicationId: 4321, file: big('Final report (v2).pdf') })).resolves.toMatchObject({ outcome: 'held', handle: '20.500.14351/beef01' });
+    await expect(client.addFile({ token: 't', publicationId: 4321, file: big('R100733.pdf') })).resolves.toEqual({ outcome: 'too-large', bytes: DOCID_MAX_FILE_BYTES + 1 });
+    expect(calls.every((call) => call.init.method === 'GET')).toBe(true);
   });
 
   it('raises what DOCiD said, retryable only when it is busy or down', async () => {

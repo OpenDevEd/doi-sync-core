@@ -1,7 +1,7 @@
 import { ProviderHttpError, retryAfterMsFromHeaders, type ProviderResponseHeaders } from '../resilience/errors.js';
 import { DirectProviderOperationRunner, type ProviderOperationRunner } from '../resilience/provider-runner.js';
 import { asRecord, asString } from '../guards.js';
-import type { DocidDeposit } from './deposit.js';
+import { DOCID_MAX_FILE_BYTES, type DocidDeposit } from './deposit.js';
 
 export interface DocidResponseLike {
   readonly ok: boolean;
@@ -33,6 +33,9 @@ export interface DocidHeldFile {
   readonly filename: string;
   readonly handle: string;
 }
+
+/** What `addFile` did: found the file already there, added it, or left out one too large for DOCiD. */
+export type DocidAddedFile = (DocidHeldFile & { readonly outcome: 'held' | 'added' }) | { readonly outcome: 'too-large'; readonly bytes: number };
 
 /**
  * DOCiD's API (Africa PID Alliance). Sign-in tokens last 24 hours. A mint creates a permanent Handle at once, so each
@@ -108,17 +111,20 @@ export class DocidApiClient {
   /**
    * Adds a file to a record the account deposited (`buildDocidFile`), which DOCiD gives a Handle of its own. A file of
    * the same name the record already holds, sent by a try whose answer never arrived or by the deposit itself, is
-   * answered with `added: false` and never sent again, since each one sent mints another Handle.
+   * answered as `held` and never sent again, since each one sent mints another Handle. One over
+   * `DOCID_MAX_FILE_BYTES` the record doesn't hold yet isn't sent: DOCiD would refuse it.
    */
-  async addFile(input: { readonly token: string; readonly publicationId: number; readonly file: DocidDeposit }): Promise<DocidHeldFile & { readonly added: boolean }> {
-    const filename = input.file.files[0]?.[1].filename;
-    if (!filename) throw new Error('A file added to a DOCiD record needs its file.');
-    const held = (await this.files({ token: input.token, publicationId: input.publicationId })).find((file) => file.filename === filename);
-    if (held) return { ...held, added: false };
+  async addFile(input: { readonly token: string; readonly publicationId: number; readonly file: DocidDeposit }): Promise<DocidAddedFile> {
+    const file = input.file.files[0]?.[1];
+    if (!file) throw new Error('A file added to a DOCiD record needs its file.');
+    const filename = storedName(file.filename);
+    const held = (await this.files({ token: input.token, publicationId: input.publicationId })).find((kept) => kept.filename === filename);
+    if (held) return { outcome: 'held', ...held };
+    if (file.bytes.byteLength > DOCID_MAX_FILE_BYTES) return { outcome: 'too-large', bytes: file.bytes.byteLength };
     const body = asRecord(await this.json(`/publications/${input.publicationId}/files`, { method: 'POST', headers: { Authorization: `Bearer ${input.token}` }, body: formOf(input.file) }, { once: true }));
     const fileId = body?.['id'];
     if (typeof fileId !== 'number') throw new Error('DOCiD answered an added file without its id.');
-    return { fileId, filename, handle: required(body?.['handle'], 'handle'), added: true };
+    return { outcome: 'added', fileId, filename, handle: required(body?.['handle'], 'handle') };
   }
 
   /** The files a record the account deposited holds, each by the name it was sent under and its Handle. */
@@ -162,6 +168,24 @@ export class DocidApiClient {
     if (options.once) return runner.runOnce ? runner.runOnce('docid', operation) : operation();
     return runner.run('docid', operation);
   }
+}
+
+/**
+ * A file's name as DOCiD stores it, after its `<12 hex>_` prefix: werkzeug's `secure_filename`, which keeps ASCII
+ * letters, digits, `_`, `.` and `-`, joins words with `_` and trims `.` and `_` from both ends.
+ */
+function storedName(name: string): string {
+  return (
+    name
+      .normalize('NFKD')
+      .replace(/[^\t\n\r -~]/g, '')
+      .replace(/[/\\]/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean)
+      .join('_')
+      .replace(/[^A-Za-z0-9_.-]/g, '')
+      .replace(/^[._]+|[._]+$/g, '') || 'upload.bin'
+  );
 }
 
 function required(value: unknown, field: string): string {
