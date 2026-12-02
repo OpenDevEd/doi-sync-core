@@ -140,6 +140,15 @@ export class DocidApiClient {
     return { outcome: 'replaced', fileId: input.fileId };
   }
 
+  /** Changes what a file of a record the account deposited is called and says it holds; its file, Handle and identifiers stay. */
+  async updateFile(input: { readonly token: string; readonly publicationId: number; readonly fileId: number; readonly title: string; readonly description: string }): Promise<void> {
+    await this.json(`/publications/${input.publicationId}/files/${input.fileId}`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${input.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: input.title.trim(), description: input.description.trim() })
+    });
+  }
+
   /** Takes a file off a record the account deposited (`fileId`, from `files`). One already gone is answered the same. */
   async deleteFile(input: { readonly token: string; readonly publicationId: number; readonly fileId: number }): Promise<void> {
     try {
