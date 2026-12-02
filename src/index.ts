@@ -226,7 +226,7 @@ export type {
 	ZenodoPublishedStateVerification
 } from './zenodo/verification.js';
 export { DocidApiClient } from './docid/client.js';
-export type { DocidAddedFile, DocidApiClientOptions, DocidFetchLike, DocidHeldFile, DocidResponseLike, DocidSession } from './docid/client.js';
+export type { DocidAddedFile, DocidReplacedFile, DocidApiClientOptions, DocidFetchLike, DocidHeldFile, DocidResponseLike, DocidSession } from './docid/client.js';
 export { DOCID_AUTHOR_ROLE, DOCID_MAX_FILE_BYTES, buildDocidDeposit, buildDocidFile, docidResourceType } from './docid/deposit.js';
 export type { DocidDeposit, DocidDepositOptions, DocidFile, DocidLists, DocidOption } from './docid/deposit.js';
 export { IDENTIFIER_SERVICES, IDENTIFIER_SERVICE_IDS } from './publication/services.js';

@@ -1,7 +1,7 @@
 import { ProviderHttpError, retryAfterMsFromHeaders, type ProviderResponseHeaders } from '../resilience/errors.js';
 import { DirectProviderOperationRunner, type ProviderOperationRunner } from '../resilience/provider-runner.js';
 import { asRecord, asString } from '../guards.js';
-import { DOCID_MAX_FILE_BYTES, type DocidDeposit } from './deposit.js';
+import { DOCID_MAX_FILE_BYTES, type DocidDeposit, type DocidFile } from './deposit.js';
 
 export interface DocidResponseLike {
   readonly ok: boolean;
@@ -36,6 +36,8 @@ export interface DocidHeldFile {
 
 /** What `addFile` did: found the file already there, added it, or left out one too large for DOCiD. */
 export type DocidAddedFile = (DocidHeldFile & { readonly outcome: 'held' | 'added' }) | { readonly outcome: 'too-large'; readonly bytes: number };
+/** What `replaceFile` did: put the new file in the old one's place, under its Handle, or left out one too large for DOCiD. */
+export type DocidReplacedFile = { readonly outcome: 'replaced'; readonly fileId: number } | { readonly outcome: 'too-large'; readonly bytes: number };
 
 /**
  * DOCiD's API (Africa PID Alliance). Sign-in tokens last 24 hours. A mint creates a permanent Handle at once, so each
@@ -125,6 +127,17 @@ export class DocidApiClient {
     const fileId = body?.['id'];
     if (typeof fileId !== 'number') throw new Error('DOCiD answered an added file without its id.');
     return { outcome: 'added', fileId, filename, handle: required(body?.['handle'], 'handle') };
+  }
+
+  /**
+   * Puts a new file in the place of one a record the account deposited holds (`fileId`, from `files`), keeping that
+   * file's Handle, title and identifiers: only the file changes. Sending it again replaces it again, so a try whose
+   * answer was lost is safe. One over `DOCID_MAX_FILE_BYTES` isn't sent: DOCiD would refuse it.
+   */
+  async replaceFile(input: { readonly token: string; readonly publicationId: number; readonly fileId: number; readonly file: DocidFile }): Promise<DocidReplacedFile> {
+    if (input.file.bytes.byteLength > DOCID_MAX_FILE_BYTES) return { outcome: 'too-large', bytes: input.file.bytes.byteLength };
+    await this.json(`/publications/${input.publicationId}/files/${input.fileId}/replace`, { method: 'POST', headers: { Authorization: `Bearer ${input.token}` }, body: formOf({ fields: [], files: [['file', input.file]] }) });
+    return { outcome: 'replaced', fileId: input.fileId };
   }
 
   /** The files a record the account deposited holds, each by the name it was sent under and its Handle. */

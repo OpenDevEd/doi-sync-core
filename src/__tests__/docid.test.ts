@@ -239,6 +239,17 @@ describe('DocidApiClient', () => {
     expect(calls.every((call) => call.init.method === 'GET')).toBe(true);
   });
 
+  it('replaces a file a record holds under its own Handle, and leaves out one too large', async () => {
+    const { calls, fetch } = recording(reply({ message: 'File replaced', id: 77 }));
+    const client = new DocidApiClient({ fetch });
+    const file = { filename: 'R100733.pdf', contentType: 'application/pdf', bytes: new Uint8Array([37, 80, 68, 70]) };
+    await expect(client.replaceFile({ token: 't', publicationId: 4321, fileId: 77, file })).resolves.toEqual({ outcome: 'replaced', fileId: 77 });
+    expect(calls.map((call) => `${call.init.method} ${call.url.replace('https://docid.africapidalliance.org/api/v1', '')}`)).toEqual(['POST /publications/4321/files/77/replace']);
+    expect(((calls[0]!.init.body as FormData).get('file') as File).name).toBe('R100733.pdf');
+    await expect(client.replaceFile({ token: 't', publicationId: 4321, fileId: 77, file: { ...file, bytes: new Uint8Array(DOCID_MAX_FILE_BYTES + 1) } })).resolves.toEqual({ outcome: 'too-large', bytes: DOCID_MAX_FILE_BYTES + 1 });
+    expect(calls).toHaveLength(1);
+  });
+
   it('raises what DOCiD said, retryable only when it is busy or down', async () => {
     const { fetch } = recording(reply({ message: 'Resource type not permitted for your account' }, 403), reply({ error_code: 'PID_MINTING_DISABLED' }, 503));
     const client = new DocidApiClient({ fetch });
