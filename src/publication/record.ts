@@ -47,7 +47,7 @@ export interface PublicationLocation {
   readonly country?: string | undefined;
 }
 
-export const PUBLICATION_RELATION_TYPES = ['isSupplementedBy', 'references', 'hasVersion', 'isRelatedMaterial'] as const;
+export const PUBLICATION_RELATION_TYPES = ['isSupplementedBy', 'isSupplementTo', 'references', 'hasVersion', 'isRelatedMaterial'] as const;
 export type PublicationRelationType = (typeof PUBLICATION_RELATION_TYPES)[number];
 export const PUBLICATION_IDENTIFIER_TYPES = ['doi', 'uri', 'ark', 'handle', 'uuid', 'other'] as const;
 export type PublicationIdentifierType = (typeof PUBLICATION_IDENTIFIER_TYPES)[number];

@@ -60,11 +60,19 @@ export type ZenodoRemoteStateVerification =
   | ZenodoPublishedStateVerification
   | { readonly status: 'missing' };
 
-export interface ZenodoUploadFile {
+/** A file sent to Zenodo: whole, or read from a stream for one too large to hold in memory. */
+export type ZenodoUploadFile = {
   readonly key: string;
   readonly filename: string;
   readonly contentType: string;
-  readonly bytes: Uint8Array;
+} & ({ readonly bytes: Uint8Array } | ZenodoStreamedFile);
+
+export interface ZenodoStreamedFile {
+  readonly size: number;
+  /** Its MD5 in hex, when known: a copy a lost answer left whole on Zenodo is then recognised, not sent again. */
+  readonly md5?: string;
+  /** Opens the file afresh, for each try at sending it. */
+  readonly open: () => Promise<ReadableStream<Uint8Array>>;
 }
 
 export interface ZenodoCreateRecordInput {
@@ -455,14 +463,7 @@ export class ZenodoApiClient {
     if (!deposition.bucketUrl) throw new Error(`Zenodo deposition ${deposition.id} does not expose a bucket URL`);
 
     for (const file of uniqueZenodoFileKeys(files)) {
-      await this.request(`${deposition.bucketUrl}/${encodeURIComponent(file.filename)}`, {
-        method: 'PUT',
-        headers: {
-          ...authHeaders(token),
-          'Content-Type': 'application/octet-stream'
-        },
-        body: new Blob([copyToArrayBuffer(file.bytes)], { type: 'application/octet-stream' })
-      });
+      await this.request(`${deposition.bucketUrl}/${encodeURIComponent(file.filename)}`, () => uploadInit(authHeaders(token), file));
     }
   }
 
@@ -579,7 +580,7 @@ export class ZenodoApiClient {
     for (const file of uniqueFiles) {
       const draftFile = await this.prepareWritableInvenioDraftFile(token, recordId, currentFiles, file);
       if (!draftFile) continue;
-      await this.uploadInvenioDraftFileContent(token, draftFile, file.bytes);
+      await this.request(draftFile.links.content, () => uploadInit(invenioHeaders(token), file));
       await this.commitInvenioDraftFile(token, draftFile);
     }
 
@@ -633,17 +634,6 @@ export class ZenodoApiClient {
       ?? findWritableInvenioDraftFile(await this.listInvenioDraftFiles(token, recordId), filename);
     if (!file) throw new Error(`Zenodo draft file create response did not include a writable ${filename}`);
     return file;
-  }
-
-  private async uploadInvenioDraftFileContent(token: string, file: InvenioDraftFile, bytes: Uint8Array): Promise<void> {
-    await this.request(file.links.content, {
-      method: 'PUT',
-      headers: {
-        ...invenioHeaders(token),
-        'Content-Type': 'application/octet-stream'
-      },
-      body: new Blob([copyToArrayBuffer(bytes)], { type: 'application/octet-stream' })
-    });
   }
 
   private async commitInvenioDraftFile(token: string, file: InvenioDraftFile): Promise<void> {
@@ -710,12 +700,14 @@ export class ZenodoApiClient {
     }
   }
 
+  /** `init` is built afresh for each try when it is a function: a streamed body can only be read once. */
   private async request(
     url: string,
-    init: RequestInit,
+    made: RequestInit | (() => Promise<RequestInit>),
     options: { readonly allowedStatuses?: readonly number[] } = {}
   ): Promise<ZenodoResponseLike> {
     return this.operationRunner.run('zenodo', async () => {
+      const init = typeof made === 'function' ? await made() : made;
       const response = await this.fetch(url, { ...init, headers: { 'User-Agent': 'doi-sync-core', ...init.headers } });
       if (response.ok || options.allowedStatuses?.includes(response.status) === true) return response;
       throw new ProviderHttpError({
@@ -965,8 +957,20 @@ function findCompletedMatchingInvenioDraftFile(files: readonly InvenioDraftFile[
   return files.find((file) => file.key === upload.filename && !isWritableInvenioDraftFile(file) && completedInvenioDraftFileMatches(file, upload));
 }
 
+/** A copy Zenodo holds is this file only when its MD5 says so: without one to compare, it is sent again. */
 function completedInvenioDraftFileMatches(file: InvenioDraftFile, upload: ZenodoUploadFile): boolean {
-  return file.size === upload.bytes.byteLength && normalizeChecksum(file.checksum) === md5Checksum(upload.bytes);
+  const md5 = 'bytes' in upload ? md5Checksum(upload.bytes) : upload.md5 ? normalizeChecksum(upload.md5) : undefined;
+  return md5 !== undefined && file.size === sizeOf(upload) && normalizeChecksum(file.checksum) === md5;
+}
+
+function sizeOf(file: ZenodoUploadFile): number {
+  return 'bytes' in file ? file.bytes.byteLength : file.size;
+}
+
+/** A PUT of the file's content: its bytes, or a stream of it with its length, which Zenodo needs up front. */
+async function uploadInit(headers: HeadersInit, file: ZenodoUploadFile): Promise<RequestInit> {
+  if ('bytes' in file) return { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/octet-stream' }, body: new Blob([copyToArrayBuffer(file.bytes)], { type: 'application/octet-stream' }) };
+  return { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/octet-stream', 'Content-Length': String(file.size) }, body: await file.open(), duplex: 'half' } as RequestInit;
 }
 
 function normalizeChecksum(value: string | undefined): string | undefined {
