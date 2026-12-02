@@ -250,6 +250,14 @@ describe('DocidApiClient', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('changes what a file is called and says it holds, and nothing else', async () => {
+    const { calls, fetch } = recording(reply({ message: 'File updated' }));
+    const client = new DocidApiClient({ fetch });
+    await client.updateFile({ token: 't', publicationId: 4321, fileId: 77, title: ' Survey data ', description: 'Household survey, 2025' });
+    expect(calls.map((call) => `${call.init.method} ${call.url.replace('https://docid.africapidalliance.org/api/v1', '')}`)).toEqual(['PUT /publications/4321/files/77']);
+    expect(JSON.parse(calls[0]!.init.body as string)).toEqual({ title: 'Survey data', description: 'Household survey, 2025' });
+  });
+
   it('takes a file off a record, and answers one already gone the same', async () => {
     const { calls, fetch } = recording(reply({ message: 'File deleted' }), reply({ error: 'File not found' }, 404), reply({ error: 'Forbidden' }, 403));
     const client = new DocidApiClient({ fetch });
