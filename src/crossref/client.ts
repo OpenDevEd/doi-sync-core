@@ -7,7 +7,7 @@ import {
   type CrossrefRestWork,
   type CrossrefUnixrefRecord
 } from './response.js';
-import { crossrefContributorRole } from './contributors.js';
+import { crossrefContributorRole, inCrossref } from './contributors.js';
 import type { CrossrefMappedRecord } from './record-mapper.js';
 import { buildCrossrefPublicationXml, type CrossrefDepositRelation, type CrossrefRelation } from './xml.js';
 import type { PublicationCreator } from '../publication/record.js';
@@ -638,6 +638,7 @@ function sameStringArray(left: readonly string[], right: readonly string[]): boo
 
 function crossrefCreatorSignatures(creators: readonly PublicationCreator[] | NonNullable<CrossrefUnixrefRecord['creators']>): readonly string[] {
   return creators
+    .filter((creator) => inCrossref(creator.creatorType))
     .map((creator) => {
       const creatorType = crossrefContributorRole(creator.creatorType);
       if (creator.type === 'personal') {

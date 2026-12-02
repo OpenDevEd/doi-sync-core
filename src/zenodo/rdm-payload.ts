@@ -87,7 +87,8 @@ const CONTRIBUTOR_ROLES: Readonly<Record<string, string>> = {
   'reviewer-external': 'other',
   'stats-reviewer': 'other',
   reader: 'other',
-  other: 'other'
+  other: 'other',
+  supervisor: 'supervisor'
 };
 
 /** Our relation types as DataCite's, which Zenodo keeps. Data, code and supplements all supplement the work. */
