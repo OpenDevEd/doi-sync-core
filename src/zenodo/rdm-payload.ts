@@ -93,6 +93,7 @@ const CONTRIBUTOR_ROLES: Readonly<Record<string, string>> = {
 /** Our relation types as DataCite's, which Zenodo keeps. Data, code and supplements all supplement the work. */
 const RELATION_TYPES: Readonly<Record<PublicationRelation['type'], string>> = {
   isSupplementedBy: 'issupplementedby',
+  isSupplementTo: 'issupplementto',
   references: 'references',
   hasVersion: 'hasversion',
   isRelatedMaterial: 'issupplementedby'

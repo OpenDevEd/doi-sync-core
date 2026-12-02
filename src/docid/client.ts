@@ -140,6 +140,15 @@ export class DocidApiClient {
     return { outcome: 'replaced', fileId: input.fileId };
   }
 
+  /** Takes a file off a record the account deposited (`fileId`, from `files`). One already gone is answered the same. */
+  async deleteFile(input: { readonly token: string; readonly publicationId: number; readonly fileId: number }): Promise<void> {
+    try {
+      await this.json(`/publications/${input.publicationId}/files/${input.fileId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${input.token}` } });
+    } catch (error) {
+      if (!(error instanceof ProviderHttpError && error.status === 404)) throw error;
+    }
+  }
+
   /** The files a record the account deposited holds, each by the name it was sent under and its Handle. */
   async files(input: { readonly token: string; readonly publicationId: number }): Promise<DocidHeldFile[]> {
     const body = asRecord(await this.json(`/publications/get-publication-for-edit/${input.publicationId}`, { method: 'GET', headers: { Authorization: `Bearer ${input.token}` } }));

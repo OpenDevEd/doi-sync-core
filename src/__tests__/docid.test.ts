@@ -250,6 +250,15 @@ describe('DocidApiClient', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('takes a file off a record, and answers one already gone the same', async () => {
+    const { calls, fetch } = recording(reply({ message: 'File deleted' }), reply({ error: 'File not found' }, 404), reply({ error: 'Forbidden' }, 403));
+    const client = new DocidApiClient({ fetch });
+    await client.deleteFile({ token: 't', publicationId: 4321, fileId: 77 });
+    await client.deleteFile({ token: 't', publicationId: 4321, fileId: 77 });
+    await expect(client.deleteFile({ token: 't', publicationId: 4321, fileId: 77 })).rejects.toMatchObject({ status: 403 });
+    expect(calls.map((call) => `${call.init.method} ${call.url.replace('https://docid.africapidalliance.org/api/v1', '')}`)).toEqual(Array(3).fill('DELETE /publications/4321/files/77'));
+  });
+
   it('raises what DOCiD said, retryable only when it is busy or down', async () => {
     const { fetch } = recording(reply({ message: 'Resource type not permitted for your account' }, 403), reply({ error_code: 'PID_MINTING_DISABLED' }, 503));
     const client = new DocidApiClient({ fetch });

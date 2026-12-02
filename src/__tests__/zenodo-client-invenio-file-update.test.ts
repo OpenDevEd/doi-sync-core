@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ZenodoApiClient, type ZenodoFetchLike, type ZenodoResponseLike } from '../zenodo/client.js';
+import type { ProviderOperationRunner } from '../resilience/provider-runner.js';
 
 interface CapturedRequest {
   readonly method: string;
@@ -273,6 +274,51 @@ function draftFile(key: string, status: 'completed' | 'pending', options: { read
     }
   };
 }
+
+describe('ZenodoApiClient streamed file upload', () => {
+  it('sends a file too large to hold from a stream opened afresh for each try, with its length', async () => {
+    const sent: Array<{ readonly body: string; readonly length: string | undefined }> = [];
+    let opened = 0;
+    const fetch: ZenodoFetchLike = async (url, init) => {
+      const path = new URL(url).pathname;
+      const method = init.method ?? 'GET';
+      if (method === 'POST' && path === '/api/records/508524/draft') return jsonResponse(201, { id: '508524', parent: { id: '508523' }, links: { file_modification: 'https://sandbox.zenodo.org/api/records/508524/file-modification' } });
+      if (method === 'POST' && path === '/api/records/508524/file-modification') return jsonResponse(200, { status: 'accepted' });
+      if (method === 'GET' && path === '/api/records/508524/draft/files') return jsonResponse(200, { entries: [] });
+      if (method === 'POST' && path === '/api/records/508524/draft/files') return jsonResponse(201, { entries: [pendingDraftFile('data.zip')] });
+      if (method === 'PUT' && path === '/api/records/508524/draft/files/data.zip/content') {
+        sent.push({ body: await new Response(init.body as ReadableStream).text(), length: headerValue(init.headers, 'content-length') });
+        // The first try breaks off: the second must send the whole file again.
+        return sent.length === 1 ? jsonResponse(503, { message: 'busy' }) : jsonResponse(200, pendingDraftFile('data.zip'));
+      }
+      if (method === 'POST' && path === '/api/records/508524/draft/files/data.zip/commit') return jsonResponse(200, completedDraftFile('data.zip'));
+      return jsonResponse(500, { message: `Unhandled ${method} ${path}` });
+    };
+    const once: ProviderOperationRunner = { run: async (_provider, operation) => operation().catch(() => operation()), close: async () => {} };
+    const client = new ZenodoApiClient({ endpoint: 'https://sandbox.zenodo.org', fetch, operationRunner: once });
+    await client.prepareUpdateRecordFiles({
+      token: 'zenodo-token',
+      latestRecordId: '508524',
+      doiPolicy: 'dual',
+      metadata: { itemType: 'Dataset', title: 'Supplementary material', publicationDate: '2026-06-04', abstract: 'Data', creators: [{ type: 'organizational', name: 'OpenDevEd' }], tags: [] },
+      files: [{
+        key: 'S1',
+        filename: 'data.zip',
+        contentType: 'application/zip',
+        size: 6,
+        open: () => {
+          opened += 1;
+          return Promise.resolve(new Blob([new Uint8Array([1, 2, 3, 4, 5, 6])]).stream());
+        }
+      }]
+    });
+    expect(opened).toBe(2);
+    expect(sent).toEqual([
+      { body: '\u0001\u0002\u0003\u0004\u0005\u0006', length: '6' },
+      { body: '\u0001\u0002\u0003\u0004\u0005\u0006', length: '6' }
+    ]);
+  });
+});
 
 function parseRequestedFileKeys(body: RequestInit['body'] | undefined): readonly string[] {
   if (typeof body !== 'string') throw new Error('Expected draft file create body');

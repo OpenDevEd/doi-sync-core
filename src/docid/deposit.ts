@@ -179,11 +179,11 @@ export function buildDocidDeposit(record: PublicationProviderMetadata, options: 
  * `backend/app/routes/publication_edit.py`), described as the deposit describes its file. DOCiD mints it a Handle of
  * its own, and takes no file over `DOCID_MAX_FILE_BYTES`.
  */
-export function buildDocidFile(record: PublicationProviderMetadata, options: { readonly lists: DocidLists; readonly file: DocidFile }): DocidDeposit {
+export function buildDocidFile(record: PublicationProviderMetadata, options: { readonly lists: DocidLists; readonly file: DocidFile; /** Another file than the work's full text, such as a supplement: its own title and what it is. */ readonly title?: string; readonly description?: string }): DocidDeposit {
   const file = describedFile(record, options.lists);
   const fields: Array<readonly [string, string]> = [
-    ['title', file.title],
-    ['description', file.description],
+    ['title', options.title?.trim() || file.title],
+    ['description', options.description?.trim() || file.description],
     ['publication_type_id', file.publicationType],
     ['publication_date', file.publicationDate]
   ];

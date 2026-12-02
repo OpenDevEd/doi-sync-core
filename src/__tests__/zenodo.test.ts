@@ -60,7 +60,8 @@ describe('Zenodo records', () => {
 				references: ['https://doi.org/10.1038/NATURE12373'],
 				relations: [
 					{ type: 'isSupplementedBy', identifierType: 'doi', identifier: '10.5281/zenodo.42', description: 'Data' },
-					{ type: 'hasVersion', identifierType: 'uri', identifier: 'https://example.org/preprint' }
+					{ type: 'hasVersion', identifierType: 'uri', identifier: 'https://example.org/preprint' },
+					{ type: 'isSupplementTo', identifierType: 'doi', identifier: '10.53832/openscholar-r.r100001' }
 				],
 				fields: { seriesTitle: 'Openscholar Reports', ISSN: '2049-3630', reportNumber: 'R100001', place: 'Nairobi, Kenya' }
 			}
@@ -99,6 +100,7 @@ describe('Zenodo records', () => {
 			related_identifiers: [
 				{ identifier: '10.5281/zenodo.42', scheme: 'doi', relation_type: { id: 'issupplementedby' } },
 				{ identifier: 'https://example.org/preprint', scheme: 'url', relation_type: { id: 'hasversion' } },
+				{ identifier: '10.53832/openscholar-r.r100001', scheme: 'doi', relation_type: { id: 'issupplementto' } },
 				{ identifier: '2049-3630', scheme: 'issn', relation_type: { id: 'ispartof' } }
 			],
 			sizes: ['12 pages'],
