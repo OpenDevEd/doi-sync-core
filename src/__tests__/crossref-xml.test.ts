@@ -107,6 +107,18 @@ describe('Crossref 5.5 publication XML', () => {
 		for (const [role] of people) expect(xml).toContain(`contributor_role="${role}"`);
 	});
 
+	it('leaves a thesis\'s supervisor out, as Crossref has no role for one, rather than naming them an author', () => {
+		const xml = buildCrossrefPublicationXml(xmlInput(mappedRecord('Thesis', {
+			institution: 'Université du Burundi',
+			creators: [
+				{ type: 'personal', name: 'Irambona, Rénovate', familyName: 'Irambona', givenName: 'Rénovate' },
+				{ type: 'personal', name: 'Barancira, S.', familyName: 'Barancira', creatorType: 'supervisor' }
+			]
+		})));
+		expect(xml).toContain('<surname>Irambona</surname>');
+		expect(xml).not.toContain('Barancira');
+	});
+
 	it('deposits a work\'s funders, cited DOIs and relations beside the archive link', () => {
 		const xml = buildCrossrefPublicationXml(xmlInput(mappedRecord('Report', WORK_DETAILS), ARCHIVE_RELATION));
 

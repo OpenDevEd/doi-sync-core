@@ -8,7 +8,7 @@ import type {
   PublicationRelation
 } from '../publication/record.js';
 import { CROSSREF_LANGUAGE_CODES } from './languages.js';
-import { crossrefContributorRole } from './contributors.js';
+import { crossrefContributorRole, inCrossref } from './contributors.js';
 
 type CrossrefRecordInput = Omit<PublicationRecordSnapshot, 'recordKey' | 'canonicalRevision'>;
 
@@ -506,7 +506,7 @@ function isValidOrcid(value: string): boolean {
 }
 
 function mapCreators(creators: readonly PublicationCreator[]): readonly PublicationCreator[] {
-  return creators.map((creator) => {
+  return creators.filter((creator) => inCrossref(creator.creatorType)).map((creator) => {
     const creatorType = crossrefContributorRole(creator.creatorType);
     if (creator.type === 'organizational') {
       return { type: 'organizational', name: creator.name, creatorType };
