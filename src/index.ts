@@ -166,7 +166,7 @@ export type {
 	ResilientProviderOperationRunnerInput
 } from './resilience/provider-runner.js';
 
-export { ZenodoApiClient } from './zenodo/client.js';
+export { ZenodoApiClient, ZenodoPublishedLookupError } from './zenodo/client.js';
 export type {
 	DeleteZenodoUnpublishedDraftInput,
 	DiscardZenodoPreparedDraftInput,

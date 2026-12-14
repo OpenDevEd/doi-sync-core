@@ -1154,7 +1154,7 @@ describe('ZenodoApiClient', () => {
       if (url.endsWith('/api/records/502440')) {
         return Promise.resolve({
           ok: false,
-          status: 503,
+          status: 500,
           json: () => Promise.resolve({ message: 'identifier read unavailable' }),
           text: () => Promise.resolve('identifier read unavailable')
         });
@@ -1169,7 +1169,7 @@ describe('ZenodoApiClient', () => {
         depositionId: '502440',
         draftRecordId: '502440'
       }
-    })).rejects.toThrow('Zenodo publish succeeded for 502440, but published identifier lookup failed');
+    })).rejects.toMatchObject({ name: 'ZenodoPublishedLookupError', recordId: '502440', cause: { status: 500, retryable: true } });
 
     expect(calls.map((call) => `${call.init.method} ${call.url}`)).toEqual([
       'POST https://sandbox.zenodo.org/api/deposit/depositions/502440/actions/publish',
