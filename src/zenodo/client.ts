@@ -354,9 +354,7 @@ export class ZenodoApiClient {
     try {
       return await this.readPublishedIdentifiers(input.token, published);
     } catch (error) {
-      throw new Error(`Zenodo publish succeeded for ${published}, but published identifier lookup failed: ${errorMessage(error)}`, {
-        cause: error
-      });
+      throw new ZenodoPublishedLookupError(published, error);
     }
   }
 
@@ -1035,4 +1033,12 @@ function shouldReconcilePublishedDraftAfterPublishFailure(error: unknown): boole
   if (error.retryable) return true;
   if (error.status !== 400) return false;
   return /state does not allow/i.test(error.body) || /already published/i.test(error.body);
+}
+
+/** Publication is final. Retry the read by record ID without submitting the draft again. */
+export class ZenodoPublishedLookupError extends Error {
+  constructor(readonly recordId: string, cause: unknown) {
+    super(`Zenodo publish succeeded for ${recordId}, but published identifier lookup failed: ${errorMessage(cause)}`, { cause });
+    this.name = 'ZenodoPublishedLookupError';
+  }
 }
